@@ -1,5 +1,6 @@
 # Atlas Apply — autonomous job search, built for relocation
 
+## This is a modification of the original by rafaykek to run natively on Windows 
 Atlas Apply finds international roles that can get you relocated with visa sponsorship, or paid internationally while
 remote. It checks whether each job is actually open to you and ranks jobs by what you care about. It researches
 companies and the people who hire, prepares a tailored CV, cover letter and form answers for every application,
@@ -16,6 +17,31 @@ and keeps the whole pipeline moving. It works on its own and stops only for the 
 - **Design decisions:** [DECISIONS.md](DECISIONS.md).
   **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). **REST API:** [docs/API.md](docs/API.md).
 
+## Quick start (Windows, PowerShell)
+
+Requirements: [Python ≥ 3.12](https://www.python.org/downloads/windows/), [Node ≥ 20](https://nodejs.org/) (npm is
+enough, pnpm is used if installed), and Claude Code signed in with your Claude subscription
+(`npm install -g @anthropic-ai/claude-code`, then `claude auth login`). No Docker, WSL or PostgreSQL: data is kept in
+SQLite at `data\atlas.db`.
+
+```powershell
+.\scripts\setup.ps1     # once: installs everything, creates .env with new secrets, prints your SETUP_TOKEN
+.\scripts\run.ps1       # → http://localhost:8000   (Ctrl+C stops the API and the worker)
+```
+
+Then create your account with the `SETUP_TOKEN` and upload your CV under **Documents**. Nothing is searched or drafted
+before your CV has been read.
+
+- If PowerShell says that running scripts is disabled, use
+  `powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1` (the same works for `run.ps1`).
+- `setup.ps1` can be run again at any time, for example after an update. It never changes an existing `.env` or your
+  data. Add `-Python C:\path\to\python.exe` to choose a Python.
+- For development, `.\scripts\dev.ps1` reloads the API on changes and serves the dashboard from Vite on
+  http://localhost:5173. Tests: `.\scripts\setup.ps1 -Dev`, then in `backend`:
+  `.venv\Scripts\python -m pytest -m "not live"`.
+- Backup: stop Atlas Apply and copy the `data` folder. Keep `ENCRYPTION_KEY` from `.env` somewhere else.
+- Atlas Apply works only while `run.ps1` is running and the PC is awake.
+
 ## Quick start (macOS, Apple Silicon)
 
 Requirements: Python ≥ 3.12, Node ≥ 20 with pnpm (or npm), Homebrew `postgresql@17` (optional; SQLite works
@@ -27,9 +53,11 @@ make run          # → http://localhost:8000        (development with hot reloa
 ```
 
 On first visit, create your account. The one-time `SETUP_TOKEN` is printed by setup and stored in `.env`. The
-dashboard opens on **Overview**. A fresh install starts with a fictional example candidate (Zainab Hashmi) so you
-can look around. To use your own profile, upload your CV in the dashboard, or put your knowledge base in
-`data/candidate/profile.json` and your CV in `data/candidate/master_cv_v1.pdf` before the first run. Everything
+dashboard opens on **Overview**. A fresh install is empty: no job search, matching or drafting starts until your CV
+has been read. Upload it in the dashboard, or save it as `data/candidate/master_cv_v1.pdf` (Claude reads it into your
+profile). If you already have a knowledge base, put it in `data/candidate/profile.json` before the first run. To look
+around with a fictional example candidate (Zainab Hashmi) instead, set `SEED_EXAMPLE_CANDIDATE=true` in `.env` before
+the first run. Everything
 in `data/` stays on your machine and is ignored by git. Questions about details Atlas Apply can't confirm from your CV
 wait in the **Approval Center**. Atlas Apply never guesses those.
 
@@ -115,6 +143,8 @@ application (tailored CV, cover letter, form answers, QA) → Approval Center �
 
 ## Operations
 
+The `make` commands are for macOS and Linux. On Windows, see the quick start above.
+
 | Command | |
 |---|---|
 | `make dev` / `make run` | development (API reload + Vite) / production-style single URL |
@@ -142,10 +172,10 @@ host. On Linux hosts, make `./data` writable for UID 10001 or add `user:` to the
 
 ### Security notes
 
-- Secrets live only in `.env` (mode 600) or encrypted in the database (Fernet, `ENCRYPTION_KEY`). **Back up
+- Secrets live only in `.env` (mode 600 on macOS and Linux) or encrypted in the database (Fernet, `ENCRYPTION_KEY`). **Back up
   `ENCRYPTION_KEY`** in a password manager; without it, stored credentials and the profile can't be decrypted.
   Backups deliberately exclude it.
-- Generated documents in `data/` are plain files. Keep FileVault on.
+- Generated documents in `data/` are plain files. Keep disk encryption on (FileVault, BitLocker or Windows device encryption).
 - Job posts, web pages and emails are treated as untrusted input. They can't change agent instructions, and the
   models have no tools that send, submit or pay.
 - Links in job posts, pages and emails can only reach public internet addresses. Atlas Apply won't fetch or open
@@ -161,7 +191,7 @@ backend/app/     api/ (REST) · agents/ (task handlers) · orchestrator/ (queue,
                  documents/ (CV/cover letter rendering) · automation/ (browser forms) · integrations/ · profile/
 backend/tests/   offline tests (+ `live` marker), mock ATS for submission tests
 frontend/        Vite + React dashboard
-scripts/         setup · dev · run · pg-local · backup
+scripts/         setup · dev · run (.ps1 for Windows, .sh for macOS/Linux) · pg-local · backup
 data/            your data (git-ignored): CV versions, documents, database, browser profile, logs, backups
 ```
 

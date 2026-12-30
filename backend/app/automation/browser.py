@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import get_settings
+from app.core.files import LockTimeout, acquire_lock, release_lock
 from app.orchestrator.errors import DeferTask
 
 log = logging.getLogger("atlas.browser")
@@ -70,38 +71,16 @@ def automation_lock(timeout_s: float = 120.0) -> Iterator[None]:
         yield
     finally:
         if handle is not None:
-            _release_file_lock(handle)
+            release_lock(handle)
         _PROCESS_LOCK.release()
 
 
 def _acquire_file_lock(timeout_s: float):  # noqa: ANN202
-    try:
-        import fcntl
-    except ImportError:  # pragma: no cover - non-POSIX
-        return None
     profile = Path(get_settings().browser_profile_dir)
-    profile.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(profile.parent / f".{profile.name}.atlas-lock", "a+")  # noqa: SIM115
-    deadline = time.monotonic() + max(0.0, timeout_s)
-    while True:
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return handle
-        except OSError:
-            if time.monotonic() >= deadline:
-                handle.close()
-                raise BrowserBusy("browser profile is in use by another Atlas Apply process") from None
-            time.sleep(0.5)
-
-
-def _release_file_lock(handle) -> None:  # noqa: ANN001
     try:
-        import fcntl
-
-        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-    except Exception:  # noqa: BLE001  # pragma: no cover
-        pass
-    handle.close()
+        return acquire_lock(profile.parent / f".{profile.name}.atlas-lock", timeout_s, poll_s=0.5)
+    except LockTimeout:
+        raise BrowserBusy("browser profile is in use by another Atlas Apply process") from None
 
 
 class BrowserSession:
@@ -284,7 +263,7 @@ def relative_to_data(path: Path) -> str:
     data_dir = Path(get_settings().data_dir).resolve()
     resolved = path.resolve()
     try:
-        return str(resolved.relative_to(data_dir))
+        return resolved.relative_to(data_dir).as_posix()
     except ValueError:
         return str(resolved)
 

@@ -40,7 +40,7 @@ def configure_logging(process: str = "api") -> None:
     log_dir = settings.data_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     file_handler = logging.handlers.RotatingFileHandler(
-        log_dir / f"{process}.log", maxBytes=10_000_000, backupCount=5
+        log_dir / f"{process}.log", maxBytes=10_000_000, backupCount=5, encoding="utf-8"
     )
     file_handler.setFormatter(JsonFormatter())
     root.addHandler(file_handler)

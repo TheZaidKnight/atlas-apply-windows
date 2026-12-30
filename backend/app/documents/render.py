@@ -13,6 +13,7 @@ from typing import Literal
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import BaseModel, Field
 
+from app.core.files import replace_file
 from app.documents.formatting import (
     EMPLOYMENT_TYPE_LABELS,
     cert_date,
@@ -386,7 +387,7 @@ def cv_to_docx(cv: CVData, path: str | Path) -> Path:
                     r.font.size = Pt(9.5)
     tmp = path.with_suffix(path.suffix + ".tmp")
     doc.save(str(tmp))
-    tmp.replace(path)
+    replace_file(tmp, path)
     return path
 
 
@@ -509,5 +510,5 @@ def letter_to_docx(letter: LetterContent, basics: Basics, path: str | Path) -> P
         para(letter.signature or basics.name, before=2, bold=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     doc.save(str(tmp))
-    tmp.replace(path)
+    replace_file(tmp, path)
     return path

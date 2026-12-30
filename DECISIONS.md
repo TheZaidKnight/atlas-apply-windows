@@ -231,3 +231,14 @@ two spacings. The typical result was a full page 1 and a page 2 about 25% used.
   normal spacing and is shown on two pages with the last page 55–70% full. More facts in the profile fill it
   further.
 - The prompt is longer (about 14k characters plus the job description).
+
+### ADR-023 — Start empty, and run natively on Windows
+**Decision.** A fresh install has no candidate. Until a CV has been read (or `profile.json` supplied), the scheduler and
+worker only run work that needs no candidate (`kinds.RUNS_WITHOUT_CANDIDATE`). The example person is opt-in
+(`SEED_EXAMPLE_CANDIDATE`). On Windows, `scripts/*.ps1` run the API and worker on SQLite; file locks use `msvcrt`
+instead of `fcntl` (`app/core/files.py`), and Claude Code is started through the program behind npm's `claude.cmd`.
+**Why.** Seeding the example person started job discovery and drafting in their name, and a CV dropped into
+`data/candidate/` was attached to that person's profile instead of being read. Batch files can't be given a JSON schema
+safely: cmd.exe reinterprets quotes and `&|<>^%`.
+**Trade-offs.** One worker process on SQLite (the thread pool still runs tasks in parallel). Without Claude, a CV can't
+be read, so the profile has to be filled in by hand or with `profile.json`.

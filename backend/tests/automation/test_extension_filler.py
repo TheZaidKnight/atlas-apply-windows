@@ -18,7 +18,7 @@ from tests.automation.conftest import CV_NAME, PROFILE_ANSWERS, answers_for, mak
 
 pytestmark = pytest.mark.browser
 
-CONTENT_JS = (Path(__file__).resolve().parents[3] / "extension" / "content.js").read_text()
+CONTENT_JS = (Path(__file__).resolve().parents[3] / "extension" / "content.js").read_text(encoding="utf-8")
 RANK = {"filled": 4, "error": 3, "skipped": 2, "not_found": 1}
 
 GH_CUSTOM = {"Why do you want to join": "I build production LLM systems and Acme's agent platform fits that.",

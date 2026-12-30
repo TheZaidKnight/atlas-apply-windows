@@ -22,6 +22,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from app.core.files import replace_file
+
 log = logging.getLogger("atlas.documents.pdf")
 
 
@@ -138,7 +140,7 @@ class _Renderer:
             )
         finally:
             page.close()
-        tmp.replace(path)
+        replace_file(tmp, path)
         return page_count(path)
 
 
@@ -214,7 +216,7 @@ def html_to_pdf_fitted(variants: list[str], path: str | Path, *, max_pages: int 
                 alt = path.with_name(path.stem + ".alt.pdf")
                 alt_pages = render(variants[1], alt)
                 if alt_pages < pages:
-                    alt.replace(path)
+                    replace_file(alt, path)
                     pages, used = alt_pages, 1
                 else:
                     alt.unlink(missing_ok=True)

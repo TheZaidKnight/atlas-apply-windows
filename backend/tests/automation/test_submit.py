@@ -65,7 +65,7 @@ def test_greenhouse_submission_with_evidence(db, ats, live_submit):
 
     data_dir = Path(get_settings().data_dir)
     assert (data_dir / ev["screenshot_path"]).stat().st_size > 1000
-    assert "Thank you for applying" in (data_dir / ev["html_path"]).read_text()
+    assert "Thank you for applying" in (data_dir / ev["html_path"]).read_text(encoding="utf-8")
     assert app.next_follow_up_at is not None and app.next_follow_up_at > datetime.now(UTC)
     corr = db.scalar(select(Correspondence).where(Correspondence.application_id == app_id))
     assert corr.direction == "outbound" and "Application submitted" in corr.subject

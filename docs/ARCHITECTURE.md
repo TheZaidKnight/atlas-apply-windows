@@ -2,7 +2,7 @@
 
 Atlas Apply is a single-user, self-hosted career automation platform: a FastAPI backend, a durable
 DB-backed task queue processed by a background worker, eleven task-specific agents, and a React
-dashboard. It runs locally on macOS (Apple Silicon) and in Docker/cloud.
+dashboard. It runs locally on Windows and macOS (Apple Silicon), and in Docker/cloud.
 
 ```
                 ┌──────────────── React dashboard (Vite, served by FastAPI in prod) ───────────────┐

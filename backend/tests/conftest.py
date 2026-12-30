@@ -30,6 +30,7 @@ def _isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-for-pytest-only-0123456789")
     monkeypatch.setenv("SUBMISSION_DRY_RUN", "true")
     monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("SEED_EXAMPLE_CANDIDATE", "true")
     # Never let real credentials (from .env, the shell, or an `ant auth login` profile) reach tests.
     monkeypatch.setenv("ATLAS_ENV_FILE", "")
     for var in (

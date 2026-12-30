@@ -10,7 +10,9 @@ from sqlalchemy import select
 from app.core.settings_store import SchedulePrefs, get_section
 from app.db import session_scope
 from app.models import Schedule
+from app.orchestrator.kinds import RUNS_WITHOUT_CANDIDATE
 from app.orchestrator.queue import enqueue
+from app.profile.service import candidate_ready
 
 log = logging.getLogger("atlas.scheduler")
 
@@ -74,6 +76,9 @@ class Scheduler:
             due = s.scalars(
                 select(Schedule).where(Schedule.enabled.is_(True), Schedule.next_run_at <= now)
             ).all()
+            if due and not candidate_ready(s):
+                # Left due: they fire on the first tick after the CV has been read.
+                due = [sch for sch in due if sch.task_kind in RUNS_WITHOUT_CANDIDATE]
             for sch in due:
                 enqueue(
                     sch.task_kind,

@@ -55,7 +55,7 @@ def document_dir(*, application_id: int | None = None, job_id: int | None = None
 def relative_to_data(path: Path) -> str:
     data_dir = get_settings().data_dir.resolve()
     try:
-        return str(path.resolve().relative_to(data_dir))
+        return path.resolve().relative_to(data_dir).as_posix()
     except ValueError:  # pragma: no cover - only if documents_dir is outside data_dir
         return str(path.resolve())
 

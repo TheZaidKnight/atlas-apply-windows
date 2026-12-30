@@ -33,6 +33,7 @@ dependencies = [
   "markdown-it-py>=3.0",
   "truststore>=0.10",
   "email-validator>=2.2",
+  "tzdata>=2025.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

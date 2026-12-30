@@ -25,10 +25,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app/backend
 COPY backend/pyproject.toml ./
 # Install dependencies first (cached layer), then the package itself.
-RUN mkdir -p app && touch app/__init__.py \
- && pip install . \
- && python -m playwright install --with-deps chromium \
- && rm -rf app /root/.cache
+# Install Node.js (if not already present in the final stage) and Claude Code CLI
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
+ && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+ && apt-get install -y --no-install-recommends nodejs \
+ && npm install -g @anthropic-ai/claude-code \
+ && rm -rf /var/lib/apt/lists/*
 COPY backend/ ./
 RUN pip install --no-deps . \
  && useradd --create-home --uid 10001 atlas \

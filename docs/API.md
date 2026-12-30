@@ -27,7 +27,7 @@ TypeScript notation. Timestamps are ISO-8601 UTC strings. Enum values come from
 
 ## System — `app/api/system.py` (done)
 - `GET /api/health` → `{status: "ok", ts}` (no auth)
-- `GET /api/system/status` → `{environment, database: "sqlite"|"postgresql", worker: {alive: boolean, worker_id?, ts?, age_seconds?, running?: {id, kind, title}[], registered_kinds?: string[]}, queue: {queued, running, succeeded, dead, cancelled}, waiting: {count, for_budget, resumes_at: string|null} (queued tasks deferred on purpose and not yet due), llm_configured: boolean, integrations: Record<string,string>, submission_dry_run: boolean, module_errors: Record<string,string>}`
+- `GET /api/system/status` → `{environment, database: "sqlite"|"postgresql", worker: {alive: boolean, worker_id?, ts?, age_seconds?, running?: {id, kind, title}[], registered_kinds?: string[]}, queue: {queued, running, succeeded, dead, cancelled}, waiting: {count, for_budget, resumes_at: string|null} (queued tasks deferred on purpose and not yet due), llm_configured: boolean, candidate_ready: boolean (false on a clean install until the CV has been read; agents wait), has_master_cv: boolean, integrations: Record<string,string>, submission_dry_run: boolean, module_errors: Record<string,string>}`
 
 ---
 ## Overview — `app/api/overview.py`

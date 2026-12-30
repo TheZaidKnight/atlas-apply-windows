@@ -53,6 +53,10 @@ PROFILE_INGEST_CV = "profile.ingest_master_cv"  # {master_cv_version_id}
 NOTIFY_DELIVER = "notifications.deliver"  # {notification_id}
 NOTIFY_DIGEST = "notifications.digest"  # {}
 
+# Work that makes sense before the candidate's CV is known. Everything else waits in the queue until then, so a
+# fresh install never searches, scores or drafts for nobody (or for the example person).
+RUNS_WITHOUT_CANDIDATE = frozenset({PROFILE_INGEST_CV, NOTIFY_DELIVER, INTEL_SPONSOR_REFRESH, INTEL_FX_REFRESH})
+
 AGENTS = {
     "discovery": "Job Discovery",
     "qualification": "Job Qualification",

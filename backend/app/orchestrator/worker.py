@@ -19,6 +19,7 @@ from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 
+from app.bootstrap import seed_candidate
 from app.config import get_settings
 from app.core.activity import emit, notify
 from app.db import session_scope
@@ -26,6 +27,7 @@ from app.models import Setting, Severity, Task
 from app.orchestrator import queue
 from app.orchestrator.context import TaskContext
 from app.orchestrator.errors import DeferTask, PermanentError, TaskCancelled
+from app.orchestrator.kinds import RUNS_WITHOUT_CANDIDATE
 from app.orchestrator.registry import IMPORT_ERRORS, TASKS, load_handlers
 from app.orchestrator.scheduler import Scheduler
 
@@ -48,6 +50,8 @@ class Worker:
         self._last_recover = 0.0
         self._last_heartbeat = 0.0
         self._last_tick = 0.0
+        self._candidate_ready = False
+        self._announced_wait = False
 
     # -- lifecycle -------------------------------------------------------------------
     def install_signal_handlers(self) -> None:
@@ -57,6 +61,8 @@ class Worker:
 
         signal.signal(signal.SIGINT, _stop)
         signal.signal(signal.SIGTERM, _stop)
+        if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl+Break, or a parent stopping its process group
+            signal.signal(signal.SIGBREAK, _stop)
 
     def run_forever(self) -> None:
         load_handlers()
@@ -97,17 +103,33 @@ class Worker:
             queue.recover_expired(skip_ids=set(self._alive_ids()))
             self._last_recover = now
         if now - self._last_tick > 15:
+            self._check_candidate()
             self.scheduler.tick()
             self._last_tick = now
         claimed_any = self._fill_capacity()
         if not claimed_any:
             self.stop_event.wait(self.poll_seconds)
 
+    def _check_candidate(self) -> None:
+        """Until the candidate is known, look for a CV (uploaded, or dropped into data/candidate/)."""
+        if self._candidate_ready:
+            return
+        self._candidate_ready = seed_candidate()
+        if self._candidate_ready:
+            log.info("candidate profile ready: job search and applications are on")
+        elif not self._announced_wait:
+            self._announced_wait = True
+            log.info("job search is off until your CV has been read. No CV yet? Upload it in the dashboard "
+                     "(Documents) or save it as %s",
+                     get_settings().candidate_dir / "master_cv_v1.pdf")
+
     def _fill_capacity(self) -> bool:
         claimed_any = False
         while len(self.running) < self.threads and not self.stop_event.is_set():
             by_kind = Counter(t.kind for t, _, _ in self.running.values())
             kinds = {k for k, spec in TASKS.items() if by_kind[k] < spec.concurrency}
+            if not self._candidate_ready:
+                kinds &= RUNS_WITHOUT_CANDIDATE
             task = queue.claim(self.worker_id, kinds)
             if task is None:
                 break

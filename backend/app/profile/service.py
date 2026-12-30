@@ -26,6 +26,8 @@ from app.models import (
     HumanRequestStatus,
     MasterCVVersion,
     ProfileRevision,
+    Task,
+    TaskStatus,
 )
 from app.profile.schema import CVData, ProfileData
 from app.profile.seed import seed_profile
@@ -95,13 +97,13 @@ def add_master_cv_version(
     dest = settings.candidate_dir / f"master_cv_v{next_no}{source_path.suffix.lower() or '.pdf'}"
     if source_path.resolve() != dest.resolve():
         shutil.copyfile(source_path, dest)
-    raw_text = extract_pdf_text(dest) if dest.suffix == ".pdf" else dest.read_text(errors="ignore")
+    raw_text = extract_pdf_text(dest) if dest.suffix == ".pdf" else dest.read_text(encoding="utf-8", errors="ignore")
     for prev in db.scalars(select(MasterCVVersion).where(MasterCVVersion.is_current.is_(True))):
         prev.is_current = False
     version = MasterCVVersion(
         version_no=next_no,
         original_filename=original_filename or source_path.name,
-        file_path=str(dest.relative_to(settings.data_dir)),
+        file_path=dest.relative_to(settings.data_dir).as_posix(),
         file_sha256=sha,
         raw_text=raw_text,
         structured=structured.model_dump(mode="json") if structured else {},
@@ -118,12 +120,51 @@ def add_master_cv_version(
 # --- first boot ---------------------------------------------------------------------------------------
 
 
+def candidate_ready(db: Session) -> bool:
+    """Is there someone to search jobs for? (False on a clean install until the CV has been read.)"""
+    row = db.get(CandidateProfile, PROFILE_ID)
+    return row is not None and bool(row.data) and _is_filled_in(ProfileData.model_validate(row.data))
+
+
+def _is_filled_in(profile: ProfileData) -> bool:
+    return bool(profile.cv.basics.name.strip())
+
+
+def _queue_first_cv(db: Session) -> None:
+    """No profile yet: have the user's CV read, if there is one (uploaded, or found in ``data/candidate/``)."""
+    from app.llm.client import llm_available
+    from app.orchestrator import kinds
+    from app.orchestrator.queue import enqueue
+
+    version = current_master_cv(db)
+    if version is None:
+        pdf = get_settings().candidate_dir / "master_cv_v1.pdf"
+        if not pdf.exists():
+            return
+        version = add_master_cv_version(db, pdf, structured=None, created_by="system",
+                                        notes="Found in data/candidate")
+    last = db.scalar(select(Task).where(Task.kind == kinds.PROFILE_INGEST_CV, Task.entity_id == version.id)
+                     .order_by(Task.id.desc()).limit(1))
+    # Read it once; again only if Claude wasn't available the first time and is now. A failed reading is shown in
+    # Agent Activity, where the user can retry it.
+    waited_for_claude = (last is not None and last.status == TaskStatus.SUCCEEDED.value
+                         and (last.result or {}).get("status") == "stored_only")
+    if last is None or (waited_for_claude and llm_available()):
+        enqueue(kinds.PROFILE_INGEST_CV, {"master_cv_version_id": version.id}, dedupe_key=f"ingest-cv:{version.id}",
+                entity_type="master_cv", entity_id=version.id, title=f"Reading master CV v{version.version_no}", db=db)
+
+
 def ensure_seeded(db: Session) -> bool:
-    """Create master CV v1 + knowledge base on first boot. Returns True if seeding happened."""
+    """First boot: create the knowledge base from ``profile.json`` (or, if asked for, the example person). Without
+    either, the profile stays empty and the user's own CV is queued for reading as soon as there is one.
+    Returns True if a profile was created."""
     if db.get(CandidateProfile, PROFILE_ID) is not None:
         return False
     settings = get_settings()
     profile = seed_profile()
+    if not _is_filled_in(profile):
+        _queue_first_cv(db)
+        return False
     pdf = settings.candidate_dir / "master_cv_v1.pdf"
     version = None
     if pdf.exists() and current_master_cv(db) is None:

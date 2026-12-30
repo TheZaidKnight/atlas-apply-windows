@@ -7,6 +7,7 @@ import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTheme } from "@/hooks/useTheme";
 import { HandoffBanner } from "@/features/handoff/HandoffBanner";
 import { CommandPalette } from "./CommandPalette";
+import { CvBanner } from "./CvBanner";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
@@ -58,6 +59,7 @@ export function AppShell() {
           onOpenShortcuts={() => setShortcutsOpen(true)}
         />
         <HandoffBanner />
+        <CvBanner />
         <main id="main" className="relative min-h-0 flex-1 overflow-y-auto">
           <Suspense fallback={<PageFallback />} key={location.pathname.split("/")[1]}>
             <Outlet />

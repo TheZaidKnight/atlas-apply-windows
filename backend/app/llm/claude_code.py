@@ -42,8 +42,15 @@ from app.config import get_settings
 
 log = logging.getLogger("atlas.llm.claude_code")
 
-# Where the native installer, Homebrew and npm put the CLI. launchd services get a minimal PATH, so look here too.
-_CANDIDATES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+_WINDOWS = os.name == "nt"
+# Where the native installer, Homebrew and npm put the CLI. Background services get a minimal PATH, so look here too.
+_CANDIDATES = (
+    ("~/.local/bin/claude.exe", "~/AppData/Roaming/npm/claude.cmd", "~/.claude/local/claude.cmd")
+    if _WINDOWS else
+    ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+)
+# The program an npm .cmd shim starts, e.g. "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"
+_SHIM_TARGET_RE = re.compile(r'"%(?:~dp0|dp0%)\\?(?P<target>[^"%]+\.(?:exe|c?js|mjs))"\s+%\*', re.I)
 
 _AUTH_RE = re.compile(r"not logged in|please run /login|/login|invalid api key|authentication[_ ]error|"
                       r"oauth token (?:has )?(?:expired|revoked)|unauthori[sz]ed|credit balance", re.I)
@@ -106,6 +113,9 @@ def find_cli() -> str | None:
         path = Path(configured).expanduser()
         return str(path) if path.is_file() and os.access(path, os.X_OK) else None
     found = shutil.which("claude")
+    if found and _WINDOWS and Path(found).suffix.lower() not in {".exe", ".cmd", ".bat"}:
+        # npm also installs an extensionless shell script, which Windows can't start
+        found = shutil.which("claude.exe") or shutil.which("claude.cmd")
     if found:
         return found
     for candidate in _CANDIDATES:
@@ -113,6 +123,43 @@ def find_cli() -> str | None:
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
     return None
+
+
+def cli_argv(cli: str) -> list[str]:
+    """The command that starts the CLI at ``cli`` directly, without a shell.
+
+    On Windows, npm installs ``claude.cmd``. Windows runs batch files through cmd.exe, which mangles quotes and
+    ``& | < > ^ %`` in arguments (the JSON schema is one) and cuts the command line at 8191 characters. So the
+    shim is read and the program behind it (``claude.exe``, or ``node cli.js`` in older versions) is started."""
+    path = Path(cli)
+    if not _WINDOWS or path.suffix.lower() not in {".cmd", ".bat"}:
+        return [cli]
+    try:
+        match = _SHIM_TARGET_RE.search(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError as exc:
+        raise ClaudeCodeError("error", f"could not read {cli}: {exc}") from exc
+    target = path.parent / match.group("target").lstrip("\\") if match else None
+    if target is None or not target.is_file():
+        raise ClaudeCodeError("error", f"could not find the program behind {cli}: reinstall Claude Code, or set "
+                                       "CLAUDE_CODE_PATH in .env to claude.exe")
+    if target.suffix.lower() == ".exe":
+        return [str(target)]
+    local_node = path.parent / "node.exe"
+    node = str(local_node) if local_node.is_file() else shutil.which("node.exe")
+    if node is None:
+        raise ClaudeCodeError("error", "Claude Code needs Node.js, and node.exe is not on PATH")
+    return [node, str(target)]
+
+
+def _run_cli(argv: list[str], *, timeout: float, stdin: str | None = None,
+             cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Run the CLI. Text is always UTF-8 (Windows would otherwise use a legacy code page and fail on "→" or "ş")."""
+    kwargs: dict[str, Any] = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
+    if _WINDOWS:
+        # No console of its own to pop up, and Ctrl+C in Atlas Apply's window doesn't kill a call half way.
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, cwd=cwd, env=_env(), **kwargs)
 
 
 def enabled() -> bool:
@@ -125,9 +172,9 @@ def version() -> str | None:
     if not cli:
         return None
     try:
-        out = subprocess.run([cli, "--version"], capture_output=True, text=True, timeout=20, env=_env())
+        out = _run_cli([*cli_argv(cli), "--version"], timeout=20)
         return out.stdout.strip().split(" ")[0] or None
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, ClaudeCodeError):
         return None
 
 
@@ -143,8 +190,8 @@ def _env() -> dict[str, str]:
     # Nothing in Atlas Apply's environment may switch Claude Code from its subscription sign-in to paid billing.
     for name in PAID_BILLING_ENV:
         env.pop(name, None)
-    env["PATH"] = os.pathsep.join([env.get("PATH", ""), str(Path("~/.local/bin").expanduser()), "/opt/homebrew/bin",
-                                   "/usr/local/bin", "/usr/bin", "/bin"])
+    extra = [] if _WINDOWS else ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    env["PATH"] = os.pathsep.join([env.get("PATH", ""), str(Path("~/.local/bin").expanduser()), *extra])
     return env
 
 
@@ -165,10 +212,10 @@ def blocked_fetch_rules(domains: list[str] | None) -> list[str]:
     return rules
 
 
-def build_command(cli: str, *, system_file: str, model: str, effort: str, schema: dict[str, Any] | None,
+def build_command(cli: list[str], *, system_file: str, model: str, effort: str, schema: dict[str, Any] | None,
                   web: bool, allow_search: bool, fetch_blocked_domains: list[str] | None,
                   max_budget_usd: float | None) -> list[str]:
-    cmd = [cli, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+    cmd = [*cli, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
            "--disable-slash-commands", "--restricted", "--safe-mode", "--permission-prompts", "none",
            "--model", model, "--effort", effort, "--system-prompt-file", system_file]
     if web:
@@ -238,7 +285,7 @@ def require_subscription(cli: str) -> None:
         if confirmed and datetime.now(UTC) - confirmed < _SIGNIN_TTL:
             return
     try:
-        proc = subprocess.run([cli, "auth", "status"], capture_output=True, text=True, timeout=30, env=_env())
+        proc = _run_cli([*cli_argv(cli), "auth", "status"], timeout=30)
         status = json.loads(proc.stdout or "{}")
     except subprocess.TimeoutExpired as exc:
         raise ClaudeCodeError("error", "could not check Claude Code's sign-in (timed out)") from exc
@@ -274,15 +321,14 @@ def run(*, system: str, prompt: str, model: str, effort: str, schema: dict[str, 
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(system)
         os.chmod(system_file, 0o600)
-        cmd = build_command(cli, system_file=system_file, model=model, effort=effort, schema=schema, web=web,
+        cmd = build_command(cli_argv(cli), system_file=system_file, model=model, effort=effort, schema=schema, web=web,
                             allow_search=allow_search, fetch_blocked_domains=fetch_blocked_domains,
                             max_budget_usd=max_budget_usd)
         with _slots():
             if before_start is not None:
                 before_start()
             try:
-                proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout,
-                                      cwd=workdir, env=_env())
+                proc = _run_cli(cmd, stdin=prompt, timeout=timeout, cwd=workdir)
             except subprocess.TimeoutExpired as exc:
                 raise ClaudeCodeError("timeout", f"Claude Code did not answer within {timeout}s") from exc
             except OSError as exc:

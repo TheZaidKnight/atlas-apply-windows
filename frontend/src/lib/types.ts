@@ -86,6 +86,9 @@ export interface SystemStatus {
   /** Queued tasks deferred on purpose (budget used up, plan limit, Claude busy) that aren't due yet. */
   waiting?: { count: number; for_budget: number; resumes_at: ISODate | null };
   llm_configured: boolean;
+  /** False on a clean install until the user's CV has been read; agents wait until then. */
+  candidate_ready?: boolean;
+  has_master_cv?: boolean;
   integrations: Record<string, string>;
   submission_dry_run: boolean;
   module_errors: Record<string, string>;

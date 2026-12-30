@@ -178,7 +178,8 @@ def test_regenerate_while_waiting_for_the_budget_keeps_the_request(client, db, f
                            "regenerate": "all", "instructions": "Lead with the RAG work"}
     assert "cv_done" not in row.progress  # "everything" redoes the CV even though this task had built one
     assert _aware(row.run_at) > datetime.now(UTC)  # still waits: running now would only defer again
-    assert _aware(datetime.fromisoformat(r["run_at"])) == _aware(row.run_at)
+    # the later of the two: the task's own time or the budget reset (which one depends on the time of day)
+    assert _aware(datetime.fromisoformat(r["run_at"])) >= _aware(row.run_at)
     assert row.priority == queue.USER_PRIORITY
 
     # Raising the budget wakes the work that waited for it, instead of leaving it until tomorrow.

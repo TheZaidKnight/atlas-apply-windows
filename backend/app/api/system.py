@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.llm.client import llm_available
 from app.models import IntegrationCredential, Setting, Task, TaskStatus
 from app.orchestrator.queue import DEFERRED_PREFIX
+from app.profile.service import candidate_ready, current_master_cv
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -55,6 +56,9 @@ def system_status(db: DB, user: CurrentUser) -> dict:
                     "resumes_at": (resumes_at if resumes_at.tzinfo else resumes_at.replace(tzinfo=UTC)).isoformat()
                     if resumes_at else None},  # SQLite hands back naive UTC
         "llm_configured": llm_available(),
+        # False on a clean install until the CV has been read: agents wait (see kinds.RUNS_WITHOUT_CANDIDATE)
+        "candidate_ready": candidate_ready(db),
+        "has_master_cv": current_master_cv(db) is not None,
         "integrations": creds,
         "submission_dry_run": settings.submission_dry_run,
         "module_errors": {**IMPORT_ERRORS, **ROUTER_ERRORS},

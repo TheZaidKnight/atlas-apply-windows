@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, or_, select
 
 from app.api.deps import DB, CurrentUser, OwnerUser, Paging, actor, client_ip
+from app.bootstrap import first_boot_lock
 from app.config import get_settings
 from app.core.activity import audit
 from app.models import Application, ApplicationStatus, Document, DocumentStatus, MasterCVVersion
@@ -221,18 +222,20 @@ def upload_master_cv(file: Annotated[UploadFile, File()], request: Request, db: 
     try:
         # structured=None: the knowledge base keeps the current CV until the ingest task has parsed and
         # (after confirmation) adopted the new version. Previous versions are never modified.
-        version = add_master_cv_version(db, tmp, structured=None, original_filename=original,
-                                        created_by=actor(user), notes="Uploaded from the dashboard")
+        with first_boot_lock():  # the worker may be looking for a first CV in the same folder
+            version = add_master_cv_version(db, tmp, structured=None, original_filename=original,
+                                            created_by=actor(user), notes="Uploaded from the dashboard")
+            enqueue(kinds.PROFILE_INGEST_CV, {"master_cv_version_id": version.id},
+                    dedupe_key=f"ingest-cv:{version.id}", entity_type="master_cv", entity_id=version.id,
+                    title=f"Reading master CV v{version.version_no}", db=db)
+            audit(actor(user), "master_cv.uploaded", "master_cv", version.id,
+                  {"version_no": version.version_no, "bytes": len(data)}, client_ip(request), db=db)
+            db.commit()
     except Exception:  # noqa: BLE001 - pypdf raises a variety of errors on broken files
         db.rollback()
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Could not read the PDF") from None
     finally:
         tmp.unlink(missing_ok=True)
-    enqueue(kinds.PROFILE_INGEST_CV, {"master_cv_version_id": version.id}, dedupe_key=f"ingest-cv:{version.id}",
-            entity_type="master_cv", entity_id=version.id, title=f"Reading master CV v{version.version_no}", db=db)
-    audit(actor(user), "master_cv.uploaded", "master_cv", version.id,
-          {"version_no": version.version_no, "bytes": len(data)}, client_ip(request), db=db)
-    db.commit()
     return master_cv_out(version)
 
 

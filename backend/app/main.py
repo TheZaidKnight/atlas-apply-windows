@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -38,6 +39,12 @@ ROUTER_MODULES = [
     "app.api.misc",
 ]
 ROUTER_ERRORS: dict[str, str] = {}
+
+# Windows takes MIME types from the registry, where other programs often map .js to text/plain. Browsers then
+# refuse to run the dashboard (module scripts + nosniff), so the types it needs are pinned here.
+for _ext, _type in {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+                    ".json": "application/json", ".woff2": "font/woff2"}.items():
+    mimetypes.add_type(_type, _ext)
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -113,7 +120,7 @@ def create_app() -> FastAPI:
         if index.exists():
             return FileResponse(index, headers={"Cache-Control": "no-cache"})
         return JSONResponse(
-            {"detail": "Dashboard not built. Run `make build` (or use the Vite dev server on :5173)."},
+            {"detail": "Dashboard not built. Run scripts/setup.ps1 (Windows) or `make frontend` (or use the Vite dev server on :5173)."},
             status_code=503,
         )
 

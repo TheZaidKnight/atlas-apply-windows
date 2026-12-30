@@ -61,7 +61,7 @@ def test_parse_uk_csv(fixture_path) -> None:
 
 
 def test_parse_nl_html(fixture_path) -> None:
-    rows, updated = sponsors.parse_nl_html((fixture_path / "nl_register_sample.html").read_text())
+    rows, updated = sponsors.parse_nl_html((fixture_path / "nl_register_sample.html").read_text(encoding="utf-8"))
     assert updated == "2026-12-01"
     assert len(rows) == 27
     names = {r["organisation"] for r in rows}
@@ -73,7 +73,7 @@ def test_parse_nl_html(fixture_path) -> None:
 def loaded(db, fixture_path):
     with open(fixture_path / "uk_register_sample.csv", encoding="utf-8-sig", newline="") as fh:
         sponsors.replace_country(db, "GB", list(sponsors.parse_uk_csv(fh)), "2026-12-04")
-    rows, updated = sponsors.parse_nl_html((fixture_path / "nl_register_sample.html").read_text())
+    rows, updated = sponsors.parse_nl_html((fixture_path / "nl_register_sample.html").read_text(encoding="utf-8"))
     sponsors.replace_country(db, "NL", rows, updated)
     db.commit()
     sponsors.lookup_cache_clear()
@@ -132,10 +132,10 @@ def test_refresh_registers_with_mocked_sources(db, fixture_path) -> None:
     csv_bytes = (fixture_path / "uk_register_sample.csv").read_bytes()
     with respx.mock(assert_all_called=False) as mock:
         mock.get(sponsors.UK_CONTENT_API).mock(
-            return_value=httpx.Response(200, json=json.loads((fixture_path / "govuk_content_api.json").read_text())))
+            return_value=httpx.Response(200, json=json.loads((fixture_path / "govuk_content_api.json").read_text(encoding="utf-8"))))
         mock.get(CSV_URL).mock(return_value=httpx.Response(200, content=csv_bytes))
         mock.get(sponsors.NL_REGISTER_URL).mock(
-            return_value=httpx.Response(200, text=(fixture_path / "nl_register_sample.html").read_text()))
+            return_value=httpx.Response(200, text=(fixture_path / "nl_register_sample.html").read_text(encoding="utf-8")))
         url, date = sponsors.find_uk_csv_url()
         assert (url, date) == (CSV_URL, "2026-12-04")
         # production floors reject a truncated download and keep the previous data
@@ -157,7 +157,7 @@ def test_find_uk_csv_url_falls_back_to_html(fixture_path) -> None:
     with respx.mock() as mock:
         mock.get(sponsors.UK_CONTENT_API).mock(return_value=httpx.Response(404))
         mock.get(sponsors.UK_PAGE_URL).mock(
-            return_value=httpx.Response(200, text=(fixture_path / "govuk_page_snippet.html").read_text()))
+            return_value=httpx.Response(200, text=(fixture_path / "govuk_page_snippet.html").read_text(encoding="utf-8")))
         url, date = sponsors.find_uk_csv_url()
     assert url == CSV_URL and date == "2026-12-04"
 

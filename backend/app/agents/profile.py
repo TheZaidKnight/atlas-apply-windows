@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from rapidfuzz import fuzz
@@ -19,10 +20,11 @@ from app.agents.prompts.cv import CV_EXTRACT_INSTRUCTIONS
 from app.core.activity import notify
 from app.documents.formatting import slugify
 from app.documents.storage import absolute_from_data
+from app.llm.client import LLMNotConfigured, credential_source
 from app.models import MasterCVVersion, Severity
 from app.orchestrator import kinds
 from app.orchestrator.context import TaskContext
-from app.orchestrator.errors import PermanentError
+from app.orchestrator.errors import DeferTask, PermanentError
 from app.orchestrator.registry import task
 from app.profile.schema import CVData, Experience, Highlight, Project
 from app.profile.service import get_profile, save_profile
@@ -182,6 +184,10 @@ def _user_blocks(version: MasterCVVersion) -> list[dict] | str:
     text = "MASTER CV TEXT (extracted from the PDF; layout may be lost)\n" + (version.raw_text or "")[:60_000]
     if not version.file_path or not version.file_path.lower().endswith(".pdf"):
         return text
+    if credential_source() == "claude_code":  # takes text only: attaching the PDF would fail the task for good
+        if not (version.raw_text or "").strip():
+            raise PermanentError("the PDF has no readable text (a scan?); upload a PDF exported from your editor")
+        return text
     try:
         data = absolute_from_data(version.file_path).read_bytes()
     except (OSError, ValueError):
@@ -222,9 +228,12 @@ def ingest_master_cv(ctx: TaskContext, payload: dict) -> dict:
         return {"status": "stored_only", "master_cv_version_id": vid}
 
     ctx.log(f"Reading {label} into the structured profile", entity_type="master_cv", entity_id=vid)
-    extracted: CVData = ctx.llm.structured(purpose="profile.extract_cv", instructions=CV_EXTRACT_INSTRUCTIONS,
-                                           user=_user_blocks(version), schema=CVData, include_profile=False,
-                                           max_tokens=8000)
+    try:
+        extracted: CVData = ctx.llm.structured(purpose="profile.extract_cv", instructions=CV_EXTRACT_INSTRUCTIONS,
+                                               user=_user_blocks(version), schema=CVData, include_profile=False,
+                                               max_tokens=8000)
+    except LLMNotConfigured as exc:  # installed but signed out: read the CV once the user has signed in
+        raise DeferTask(datetime.now(UTC) + timedelta(minutes=5), str(exc)) from exc
     if not extracted.basics.name.strip() or not extracted.experience:
         raise PermanentError("extraction returned no name or no experience — not updating the profile")
     cv = stabilise_ids(extracted, profile.cv, version.version_no)

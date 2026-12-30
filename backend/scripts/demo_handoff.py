@@ -63,6 +63,7 @@ def isolate(selftest: bool) -> None:
         "SECRET_KEY": "demo-secret-key-local-only-0123456789abcdef",
         "SUBMISSION_DRY_RUN": "false",  # the final clicks only ever reach the local mock site
         "EMBEDDED_WORKER": "false",
+        "SEED_EXAMPLE_CANDIDATE": "true",
         "BROWSER_PROFILE_DIR": str(DEMO / "browser"),
         "BROWSER_HEADLESS": "true",
         "ANTHROPIC_API_KEY": "",

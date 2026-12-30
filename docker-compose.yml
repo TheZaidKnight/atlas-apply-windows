@@ -1,7 +1,3 @@
-# Atlas Apply — API + worker + PostgreSQL.
-#   cp .env.example .env   (or run scripts/setup.sh) and set SECRET_KEY / ENCRYPTION_KEY
-#   docker compose up -d --build      → http://localhost:8000
-# Your master CV is read from ./data/candidate/master_cv_v1.pdf (bind-mounted; never baked into the image).
 name: atlas
 
 x-app: &app
@@ -16,7 +12,15 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://atlas:${POSTGRES_PASSWORD:-atlas-local-only}@postgres:5432/atlas
     DATA_DIR: /data
   volumes:
-    - ./data:/data
+    - type: bind
+      source: ./data
+      target: /data
+    - type: bind
+      source: ${USERPROFILE}\.claude
+      target: /home/atlas/.claude
+    - type: bind
+      source: ${USERPROFILE}\.claude.json
+      target: /home/atlas/.claude.json
   depends_on:
     postgres:
       condition: service_healthy

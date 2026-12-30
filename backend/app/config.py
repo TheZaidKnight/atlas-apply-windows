@@ -14,8 +14,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
@@ -57,6 +58,10 @@ class Settings(BaseSettings):
     admin_password: SecretStr | None = None
     allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"])
 
+    # First boot without a CV or data/candidate/profile.json: false = wait for the user's CV (nothing is searched,
+    # scored or drafted until then); true = start with the fictional example candidate (demos, tests).
+    seed_example_candidate: bool = False
+
     # --- integrations (env always overrides values stored via the dashboard) -----
     anthropic_api_key: SecretStr | None = None  # ignored: Atlas Apply never uses paid API billing (PAID_API_ALLOWED)
     # Kept so old .env files still load. Claude always comes from Claude Code on this machine, signed in with a
@@ -94,6 +99,25 @@ class Settings(BaseSettings):
     allow_private_network: bool = False
 
     http_user_agent: str = "Mozilla/5.0 (compatible; AtlasApply/0.1; personal job search assistant)"
+
+    @field_validator("data_dir", "frontend_dist", "browser_profile_dir")
+    @classmethod
+    def _anchor_path(cls, value: Path | None) -> Path | None:
+        """Relative paths mean "relative to the project", whatever directory a process was started from."""
+        return value if value is None else PROJECT_ROOT / value.expanduser()
+
+    @field_validator("database_url")
+    @classmethod
+    def _anchor_sqlite(cls, value: str) -> str:
+        """Same for a relative SQLite file, e.g. ``sqlite:///./data/atlas.db``."""
+        if not value.startswith("sqlite"):
+            return value
+        url = make_url(value)
+        if not url.database or url.database == ":memory:" or url.database.startswith("file:"):
+            return value
+        path = PROJECT_ROOT / url.database
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return url.set(database=str(path)).render_as_string(hide_password=False)
 
     def model_post_init(self, __context) -> None:  # noqa: D401
         if self.browser_profile_dir is None:
@@ -138,7 +162,7 @@ def _load_or_create_secret(path: Path) -> str:
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        value = path.read_text().strip()
+        value = path.read_text(encoding="utf-8").strip()
         if value:
             return value
         raise RuntimeError(f"{path} exists but is empty; delete it or set SECRET_KEY") from None

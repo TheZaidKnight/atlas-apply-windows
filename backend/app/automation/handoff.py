@@ -28,6 +28,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
+from app.core.files import replace_file
+
 log = logging.getLogger("atlas.handoff")
 
 VIEWER_ACTIVE_S = 6.0  # the live view counts as open while it fetched a frame this recently
@@ -217,8 +219,12 @@ def write_frame(page: Any, path: Path) -> bool:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    try:
+        tmp.write_bytes(data)
+        replace_file(tmp, path, timeout_s=0.5)
+    except OSError as exc:  # Windows: the previous frame is being read; the next one will do
+        log.debug("live frame not written: %s", exc)
+        return False
     return True
 
 

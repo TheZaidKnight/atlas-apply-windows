@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import logging
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,13 +19,15 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 from sqlalchemy.engine import Engine
 
+from app.core.files import file_lock
+
 log = logging.getLogger("atlas.db")
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 def alembic_config() -> Config:
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations").replace("%", "%%"))
     return cfg
 
 
@@ -45,14 +46,8 @@ def _migration_lock():
     takes a transaction-level advisory lock inside ``upgrade_to_head``."""
     from app.config import get_settings
 
-    path = Path(get_settings().data_dir) / ".migrate.lock"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh, fcntl.LOCK_UN)
+    with file_lock(Path(get_settings().data_dir) / ".migrate.lock"):
+        yield
 
 
 def upgrade_to_head(engine: Engine) -> None:

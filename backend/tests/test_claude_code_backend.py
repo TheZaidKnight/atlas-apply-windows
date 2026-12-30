@@ -24,14 +24,16 @@ from app.models import LLMCall
 
 FAKE = """#!{python}
 import json, os, sys
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    stream.reconfigure(encoding="utf-8")
 args = sys.argv[1:]
 if args[:2] == ["auth", "status"]:
     sys.stdout.write(os.environ.get("FAKE_CLAUDE_AUTH", json.dumps({{"loggedIn": True, "authMethod": "claude.ai",
                                                                    "apiProvider": "firstParty"}})))
     sys.exit(0)
 sysfile = args[args.index("--system-prompt-file") + 1]
-with open(os.environ["FAKE_CLAUDE_LOG"], "a") as log:
-    log.write(json.dumps({{"args": args, "stdin": sys.stdin.read(), "system": open(sysfile).read(),
+with open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({{"args": args, "stdin": sys.stdin.read(), "system": open(sysfile, encoding="utf-8").read(),
                           "mode": os.stat(sysfile).st_mode & 0o777, "sysfile": sysfile,
                           "api_key": os.environ.get("ANTHROPIC_API_KEY")}}) + "\\n")
 sys.stdout.write(os.environ["FAKE_CLAUDE_OUTPUT"])
@@ -57,15 +59,17 @@ def _ok(**extra) -> str:
 @pytest.fixture
 def fake_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     script = tmp_path / "claude"
-    script.write_text(FAKE.format(python=sys.executable))
+    script.write_text(FAKE.format(python=sys.executable), encoding="utf-8")
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     log = tmp_path / "calls.jsonl"
     monkeypatch.setattr(claude_code, "find_cli", lambda: str(script))
+    if os.name == "nt":  # no shebang lines: start the fake with this Python
+        monkeypatch.setattr(claude_code, "cli_argv", lambda cli: [sys.executable, cli])
     monkeypatch.setattr(claude_code, "_signin_cache", {})
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
 
     def calls() -> list[dict]:
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
     return calls
 
@@ -134,7 +138,9 @@ def test_structured_call_is_isolated_and_recorded(fake_cli, monkeypatch, db) -> 
     assert schema["additionalProperties"] is False and set(schema["required"]) == {"family", "score"}
     assert "Senior AI Engineer" in call["stdin"] and "Senior AI Engineer" not in " ".join(args)
     assert "Score the fit." in call["system"] and "untrusted" in call["system"].lower()
-    assert call["mode"] == 0o600 and not os.path.exists(call["sysfile"])
+    assert not os.path.exists(call["sysfile"])
+    if os.name != "nt":  # Windows has no mode bits; the file is in the user's own data folder
+        assert call["mode"] == 0o600
     assert call["api_key"] is None
     row = db.scalar(select(LLMCall))
     assert row.agent == "matching" and row.success and row.cost_usd == pytest.approx(0.042)

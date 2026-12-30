@@ -16,8 +16,8 @@ def test_generated_secret_key_is_persisted_and_shared(tmp_path: Path, monkeypatc
     a = Settings(_env_file=None, data_dir=tmp_path).secret_key.get_secret_value()
     b = Settings(_env_file=None, data_dir=tmp_path).secret_key.get_secret_value()  # e.g. the worker process
     assert a and a == b
-    mode = stat.S_IMODE(os.stat(tmp_path / ".secret_key").st_mode)
-    assert mode == 0o600
+    if os.name != "nt":  # Windows has no mode bits; access follows the folder's permissions
+        assert stat.S_IMODE(os.stat(tmp_path / ".secret_key").st_mode) == 0o600
 
 
 def test_empty_env_file_values_are_unset(tmp_path: Path) -> None:
